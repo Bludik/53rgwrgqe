@@ -26877,7 +26877,7 @@ return function(H,P,RS,WS,HTTP,E)
     H.Folder="ToiletTD_Macros";H.Profile="";H.File="";H.MacroPlaceId=14082129854
     H.Build="20261124-windui-match-skip-3";H.PollInterval=.015;H.RouteDiagnostics=false
     -- The user's Debug.json confirms the second match place at wave 6.
-    local matchPlaces={[14082129854]=true,[131703399727686]=true,[93712201161812]=true}
+    local matchPlaces={[14082129854]=true,[131703399727686]=true}
     function H.AcceptsMacroPlace(id)return matchPlaces[id]==true end
     function H.IsMatch()
         if H.AcceptsMacroPlace(game.PlaceId)then return true end
@@ -28479,7 +28479,10 @@ local FullContracts={Vote={Name="VoteMap",Identifier="RE_d86c8563b85f2c459fd18b9
 if not game:IsLoaded()then game.Loaded:Wait()end
 -- Legacy shares the parent universe; route its exact places before creating the modern TTD UI.
 -- __LEGACY_DISPATCH_BEGIN__
--- Disabled redirect to original Kero-Hub so local fixes work in Legacy TTD places too.
+if game.PlaceId==93712201161812 or game.PlaceId==131703399727686 then
+    local source=game:HttpGet("https://raw.githubusercontent.com/KeroTwT/Kero-Hub/refs/heads/main/Sources/Legacy%20Toilet%20Tower%20Defense",true)
+    return assert(loadstring(source,"KeroLegacyTDRelease"))()
+end
 -- __LEGACY_DISPATCH_END__
 if game.GameId~=4778845442 then return end
 local E=getgenv and getgenv()or _G
