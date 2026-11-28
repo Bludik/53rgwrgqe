@@ -49,6 +49,13 @@ end
 local function findRedAutoSkipButton()
     local pg = P:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
+    local matchGui = pg:FindFirstChild("Match")
+    local topFrame = matchGui and matchGui:FindFirstChild("TopFrame")
+    local autoSkipFrame = topFrame and topFrame:FindFirstChild("AutoSkip")
+    local onAndOff = autoSkipFrame and autoSkipFrame:FindFirstChild("OnAndOff")
+    if onAndOff and onAndOff:IsA("GuiButton") and isVisible(onAndOff) and isObjRed(onAndOff) then
+        return onAndOff
+    end
     for _, desc in ipairs(pg:GetDescendants()) do
         if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and type(desc.Text) == "string" and desc.Text:lower():find("auto skip", 1, true) and isVisible(desc) then
             local container = desc.Parent
@@ -77,6 +84,12 @@ end
 local function findSkipButton()
     local pg = P:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
+    local matchGui = pg:FindFirstChild("Match")
+    local topFrame = matchGui and matchGui:FindFirstChild("TopFrame")
+    local skipWave = topFrame and topFrame:FindFirstChild("SkipWave")
+    if skipWave and skipWave:IsA("GuiButton") and isVisible(skipWave) then
+        return skipWave
+    end
     for _, desc in ipairs(pg:GetDescendants()) do
         if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and type(desc.Text) == "string" and desc.Text:find("Skip Wave", 1, true) and isVisible(desc) then
             if desc:IsA("GuiButton") then return desc end
@@ -200,13 +213,16 @@ end)
 
 -- Ensure legacy_ttd.lua re-executes on map teleport instead of only original Kero-Hub
 do
-    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=5", true))()'
+    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=6", true))()'
     local origQueue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(origQueue) == "function" then
         pcall(origQueue, qCode)
         if P.OnTeleport then
             P.OnTeleport:Connect(function(tpState)
-                if tpState == Enum.TeleportState.Started then pcall(origQueue, qCode) end
+                if tpState == Enum.TeleportState.Started then
+                    pcall(origQueue, qCode)
+                    task.delay(0.1, function() pcall(origQueue, qCode) end)
+                end
             end)
         end
         local function wrappedQueue(code)
@@ -220,6 +236,7 @@ do
                 local g = getgenv()
                 if g.queue_on_teleport then g.queue_on_teleport = wrappedQueue end
                 if g.queueonteleport then g.queueonteleport = wrappedQueue end
+                if g.syn and g.syn.queue_on_teleport then g.syn.queue_on_teleport = wrappedQueue end
             end
         end)
     end
