@@ -39,6 +39,13 @@ local function isRedColor(c)
     return typeof(c) == "Color3" and c.R > 0.55 and c.G < 0.35 and c.B < 0.35
 end
 
+local function isObjRed(obj)
+    if not obj or not obj:IsA("GuiObject") then return false end
+    if obj.BackgroundTransparency < 1 and isRedColor(obj.BackgroundColor3) then return true end
+    if (obj:IsA("ImageButton") or obj:IsA("ImageLabel")) and isRedColor(obj.ImageColor3) then return true end
+    return false
+end
+
 local function findRedAutoSkipButton()
     local pg = P:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
@@ -50,13 +57,13 @@ local function findRedAutoSkipButton()
                     if scope then
                         for _, item in ipairs(scope:GetDescendants()) do
                             if item:IsA("GuiButton") and isVisible(item) then
-                                if isRedColor(item.BackgroundColor3) then return item end
-                                for _, sub in ipairs(item:GetChildren()) do
-                                    if sub:IsA("GuiObject") and isRedColor(sub.BackgroundColor3) then return item end
+                                if isObjRed(item) then return item end
+                                for _, sub in ipairs(item:GetDescendants()) do
+                                    if isObjRed(sub) then return item end
                                 end
                             end
                         end
-                        if scope:IsA("GuiButton") and isVisible(scope) and isRedColor(scope.BackgroundColor3) then
+                        if scope:IsA("GuiButton") and isVisible(scope) and isObjRed(scope) then
                             return scope
                         end
                     end
@@ -107,20 +114,18 @@ local function fireGuiButton(button)
             end
         end
     end
-    if not fired then
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            local inset = GuiService:GetGuiInset()
-            local pos = button.AbsolutePosition
-            local sz = button.AbsoluteSize
-            local x = pos.X + sz.X * 0.5 + inset.X
-            local y = pos.Y + sz.Y * 0.5 + inset.Y
-            vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-            task.wait(0.05)
-            vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-            fired = true
-        end)
-    end
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        local inset = GuiService:GetGuiInset()
+        local pos = button.AbsolutePosition
+        local sz = button.AbsoluteSize
+        local x = pos.X + sz.X * 0.5 + inset.X
+        local y = pos.Y + sz.Y * 0.5 + inset.Y
+        vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        task.wait(0.05)
+        vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+        fired = true
+    end)
     return fired
 end
 
@@ -192,6 +197,33 @@ task.spawn(function()
         task.wait(0.4)
     end
 end)
+
+-- Ensure legacy_ttd.lua re-executes on map teleport instead of only original Kero-Hub
+do
+    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=5", true))()'
+    local origQueue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+    if type(origQueue) == "function" then
+        pcall(origQueue, qCode)
+        if P.OnTeleport then
+            P.OnTeleport:Connect(function(tpState)
+                if tpState == Enum.TeleportState.Started then pcall(origQueue, qCode) end
+            end)
+        end
+        local function wrappedQueue(code)
+            if type(code) == "string" and code:find("KeroTwT/Kero-Hub", 1, true) then
+                return origQueue(qCode)
+            end
+            return origQueue(code)
+        end
+        pcall(function()
+            if type(getgenv) == "function" then
+                local g = getgenv()
+                if g.queue_on_teleport then g.queue_on_teleport = wrappedQueue end
+                if g.queueonteleport then g.queueonteleport = wrappedQueue end
+            end
+        end)
+    end
+end
 
 -- Run Kero Legacy TTD Hub
 local source = game:HttpGet("https://raw.githubusercontent.com/KeroTwT/Kero-Hub/refs/heads/main/Sources/Legacy%20Toilet%20Tower%20Defense", true)
