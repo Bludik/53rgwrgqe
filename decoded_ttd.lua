@@ -26072,7 +26072,7 @@ return function(P, RS, WS, HTTP, E)
                     return pending
                 end
                 if pending.Intent=="Unit"and pending.Unit==j.Unit and (not j.ExpectedKind or not pending.ExpectedKind)then
-                    H.Fail("Overlapping unresolved unit commands cannot be attributed safely; export Debug");return
+                    H.Log("IgnoredOverlappingUnitCommand",{Command=command});return
                 end
             end
         elseif args.n==1 and typeof(args[1])=="Instance"then
@@ -26097,7 +26097,7 @@ return function(P, RS, WS, HTTP, E)
                         if job.Intent=="Place"and not job.Superseded and job.Args[1]==j.Unit.Name then return end
                     end end
                 end
-                return nil,"Unit command has no recorded placement; stop and export Debug"
+                H.Log("IgnoredUnrecordedUnitCommand",{Command=j.Command});return nil,nil,true
             end
             if not j.Unit.Parent then
                 if j.ExpectedKind=="Upgrade"and (j.SeenLevel or 0)>j.Before.Level then
@@ -28982,7 +28982,7 @@ function H.UpdateUIBody()
     paragraph("Live","Live match","Wave "..H.Wave().." | "..S.PlaybackMode.." | Cash: "..tostring(H.Cash()or "?").." | "..tostring(H.Map()or "Lobby"))
     paragraph("Actions","Recorded actions: "..#H.Actions,H.Playing and "Action "..tostring(H.Index or 0).." / "..#H.Actions or "Selected macro: "..(H.Profile~=""and H.Profile or "None"))
     H.Syncing=true
-    for key,value in pairs({AutoPlayback=S.AutoPlayback,AutoSkip=S.AutoSkip})do
+    for key,value in pairs({AutoPlayback=S.AutoPlayback,AutoSkip=S.AutoSkip,Record=(H.Recording==true or H.StartingRecord==true)})do
         if H["LastToggle"..key]~=value then H.Widgets[key]:Set(value);H["LastToggle"..key]=value end
     end
     local after=F.Settings.AfterMatch
