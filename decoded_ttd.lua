@@ -27141,10 +27141,29 @@ local run,err=loadstring(s,"ToiletTDHub");assert(run,err);run()]]
         code=code:gsub("__BUILD__",H.Build)
         local ok,why=pcall(queue,code);if ok then H.TeleportQueued=true end;return ok,why
     end
+    local function findSkipButton()
+        local pg=P:FindFirstChild("PlayerGui")
+        if not pg then return nil end
+        local skipFrame=H.Child(pg,"Match","MatchInfo","TopText","SkipWave")
+        local btn=H.Child(skipFrame,"SkipButton","SkipWave") or H.Child(skipFrame,"SkipButton")
+        if btn and H.Visible(btn)then return btn end
+        local matchGui=pg:FindFirstChild("Match")
+        if matchGui then
+            for _,desc in ipairs(matchGui:GetDescendants())do
+                if (desc:IsA("TextLabel")or desc:IsA("TextButton"))and type(desc.Text)=="string"and desc.Text:find("Skip Wave",1,true)and H.Visible(desc)then
+                    if desc:IsA("GuiButton")then return desc end
+                    local parentBtn=desc:FindFirstAncestorWhichIsA("GuiButton")
+                    if parentBtn and H.Visible(parentBtn)then return parentBtn end
+                    return desc
+                end
+            end
+        end
+        return btn
+    end
     local function fireGuiButton(button)
         if not button then return false end
         if not button:IsA("GuiButton")then
-            button=button:FindFirstChildWhichIsA("GuiButton",true)
+            button=button:FindFirstChildWhichIsA("GuiButton",true) or button:FindFirstAncestorWhichIsA("GuiButton")
             if not button then return false end
         end
         local fired=false
@@ -27177,8 +27196,7 @@ local run,err=loadstring(s,"ToiletTDHub");assert(run,err);run()]]
                 H.SkipRouteFailedAt=os.clock()
             end
         end
-        local skipFrame=H.Child(P:FindFirstChild("PlayerGui"),"Match","MatchInfo","TopText","SkipWave")
-        local button=H.Child(skipFrame,"SkipButton","SkipWave") or H.Child(skipFrame,"SkipButton")
+        local button=findSkipButton()
         if type(firesignal)=="function" or type(getconnections)=="function"then
             if not button or not H.Visible(button)then return nil,"Waiting for native Skip button"end
             local ok=fireGuiButton(button)
@@ -27262,10 +27280,9 @@ local run,err=loadstring(s,"ToiletTDHub");assert(run,err);run()]]
         local skip=H.Child(RS,"MatchData","Skip")
         local canSkipValue=skip and skip:FindFirstChild("CanSkip")
         local canSkip=canSkipValue~=nil and (H.Value(skip,"CanSkip")==true)
-        if not canSkipValue then
-            local skipFrame=H.Child(P:FindFirstChild("PlayerGui"),"Match","MatchInfo","TopText","SkipWave")
-            local button=H.Child(skipFrame,"SkipButton","SkipWave") or H.Child(skipFrame,"SkipButton")
-            canSkip=button~=nil and H.Visible(button)
+        if not canSkip then
+            local btn=findSkipButton()
+            if btn and H.Visible(btn)then canSkip=true end
         end
         local wave=H.Wave()
         if not canSkip or H.MatchEnded or not H.IsMatch()then H.SkipState=nil;H.SkipNextTry=nil;return end
