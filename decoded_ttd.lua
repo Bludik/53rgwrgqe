@@ -26657,10 +26657,12 @@ return function(P, RS, WS, HTTP, E)
             local pos=Vector3.new(table.unpack(a.Position))
             local price=H.RecordPrice(a.Name)
             local knownPrice=H.Number(price)and price>=0
-            local cashWaitLeft=20
+            local cashWaitLeft=180
             local sentCount=0
-            while sentCount<=5 do
+            local maxAttempts=knownPrice and 15 or 45
+            while sentCount<=maxAttempts do
                 if not H.Alive(serial)then return false,"Cancelled"end
+                if H.MatchEnded then return false,"Match ended"end
                 local t,why=H.FindPlaced(a.Name,pos,prior)
                 if why then return false,why end
                 if t then H.Handles[a.Handle]=t;return true end
@@ -26668,6 +26670,7 @@ return function(P, RS, WS, HTTP, E)
                 if knownPrice and H.Number(cash)and cash<price then
                     if cashWaitLeft<=0 then return false,"Waiting for placement cash timed out"end
                     local w,werr=H.Wait(function()
+                        if H.MatchEnded then return nil,"Match ended"end
                         local found,ferr=H.FindPlaced(a.Name,pos,prior)
                         if found or ferr then return found,ferr end
                         local c=H.Cash()
@@ -26681,7 +26684,10 @@ return function(P, RS, WS, HTTP, E)
                 else
                     local ok,sendErr=H.Send(H.PlayRoutes[a.Kind],a.Name,pos,a.Param);if not ok then return false,sendErr end
                     sentCount=sentCount+1
-                    local found,err=H.Wait(function()return H.FindPlaced(a.Name,pos,prior)end,3,serial)
+                    local found,err=H.Wait(function()
+                        if H.MatchEnded then return nil,"Match ended"end
+                        return H.FindPlaced(a.Name,pos,prior)
+                    end,2.5,serial)
                     if found then H.Handles[a.Handle]=found;return true end
                     if not H.Alive(serial)then return false,err or "Cancelled"end
                     if err and not tostring(err):find("^No replicated confirmation")then return false,err end
