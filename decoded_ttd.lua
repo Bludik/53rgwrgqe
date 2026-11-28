@@ -28503,7 +28503,7 @@ if not game:IsLoaded()then game.Loaded:Wait()end
 -- Legacy shares the parent universe; route its exact places before creating the modern TTD UI.
 -- __LEGACY_DISPATCH_BEGIN__
 if game.PlaceId==93712201161812 or game.PlaceId==131703399727686 then
-    local source=game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=6",true)
+    local source=game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=7",true)
     return assert(loadstring(source,"KeroLegacyTDRelease"))()
 end
 -- __LEGACY_DISPATCH_END__

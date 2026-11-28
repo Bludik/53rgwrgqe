@@ -127,18 +127,19 @@ local function fireGuiButton(button)
             end
         end
     end
-    pcall(function()
-        local vim = game:GetService("VirtualInputManager")
-        local inset = GuiService:GetGuiInset()
-        local pos = button.AbsolutePosition
-        local sz = button.AbsoluteSize
-        local x = pos.X + sz.X * 0.5 + inset.X
-        local y = pos.Y + sz.Y * 0.5 + inset.Y
-        vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-        task.wait(0.05)
-        vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-        fired = true
-    end)
+    if not fired then
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            local inset = GuiService:GetGuiInset()
+            local pos = button.AbsolutePosition
+            local sz = button.AbsoluteSize
+            local x = pos.X + sz.X * 0.5 + inset.X
+            local y = pos.Y + sz.Y * 0.5 + inset.Y
+            vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+            vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+            fired = true
+        end)
+    end
     return fired
 end
 
@@ -183,7 +184,46 @@ function Fix.Destroy()
     pcall(function() gui:Destroy() end)
 end
 
--- Auto Skip + Cursor/Settings loop
+-- Instant Auto Skip + Cursor/Settings loop
+local function tryInstantSkip()
+    if not Fix.Running or not Fix.AutoSkip then return end
+    if (os.clock() - Fix.LastSkipAt) < 0.25 then return end
+    pcall(function()
+        local redAuto = findRedAutoSkipButton()
+        if redAuto then
+            Fix.LastSkipAt = os.clock()
+            fireGuiButton(redAuto)
+            return
+        end
+        local skipBtn = findSkipButton()
+        if skipBtn then
+            Fix.LastSkipAt = os.clock()
+            fireGuiButton(skipBtn)
+        end
+    end)
+end
+
+-- Hook Match.TopFrame signals for 0ms reaction
+task.spawn(function()
+    local pg = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
+    if not pg then return end
+    local matchGui = pg:FindFirstChild("Match") or pg:WaitForChild("Match", 15)
+    local topFrame = matchGui and (matchGui:FindFirstChild("TopFrame") or matchGui:WaitForChild("TopFrame", 10))
+    if not topFrame or not Fix.Running then return end
+
+    local autoSkipFrame = topFrame:FindFirstChild("AutoSkip")
+    local onAndOff = autoSkipFrame and autoSkipFrame:FindFirstChild("OnAndOff")
+    if onAndOff then
+        onAndOff:GetPropertyChangedSignal("BackgroundColor3"):Connect(tryInstantSkip)
+        onAndOff:GetPropertyChangedSignal("Visible"):Connect(tryInstantSkip)
+    end
+    local skipWave = topFrame:FindFirstChild("SkipWave")
+    if skipWave then
+        skipWave:GetPropertyChangedSignal("Visible"):Connect(tryInstantSkip)
+    end
+    tryInstantSkip()
+end)
+
 task.spawn(function()
     while Fix.Running do
         pcall(function()
@@ -192,28 +232,14 @@ task.spawn(function()
             end
             UIS.MouseIconEnabled = true
         end)
-        if Fix.AutoSkip and (os.clock() - Fix.LastSkipAt) >= 1.2 then
-            pcall(function()
-                local redAuto = findRedAutoSkipButton()
-                if redAuto then
-                    Fix.LastSkipAt = os.clock()
-                    fireGuiButton(redAuto)
-                    return
-                end
-                local skipBtn = findSkipButton()
-                if skipBtn then
-                    Fix.LastSkipAt = os.clock()
-                    fireGuiButton(skipBtn)
-                end
-            end)
-        end
-        task.wait(0.4)
+        tryInstantSkip()
+        task.wait(0.15)
     end
 end)
 
 -- Ensure legacy_ttd.lua re-executes on map teleport instead of only original Kero-Hub
 do
-    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=6", true))()'
+    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=7", true))()'
     local origQueue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(origQueue) == "function" then
         pcall(origQueue, qCode)
