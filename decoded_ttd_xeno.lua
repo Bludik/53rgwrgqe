@@ -188,8 +188,12 @@ return function(P, RS, WS, HTTP, E)
                 if H.Same(unit,args[1])then args[1]=unit;H.CaptureStats.CanonicalUnits=H.CaptureStats.CanonicalUnits+1;break end
             end
         end
-        local j={Command=command,Args=args,Transport=raw.Transport,Time=raw.Time,Token=raw.Token,Deadline=raw.Clock+8,
+        local j={Command=command,Args=args,Transport=raw.Transport,Time=raw.Time,Token=raw.Token,Deadline=raw.Clock+15,
             Wave=raw.Snapshot.Wave,WaveTime=raw.Snapshot.WaveTime,CashAtRequest=raw.Snapshot.Cash}
+        local unitInfo=args.n==1 and (raw.Snapshot.Info[args[1]] or (typeof(args[1])=="Instance"and args[1].Parent and H.Own(args[1])and H.Info(args[1])))
+        if args.n==1 and typeof(args[1])=="Instance"and not raw.Snapshot.Info[args[1]]and unitInfo then
+            H.Log("SynthesizedMissingSnapshot",{Command=command})
+        end
         if args.n==3 and type(args[1])=="string"and typeof(args[2])=="Vector3"and H.Number(args[3])then
             j.Intent="Place";j.Prior=raw.Snapshot.Units
             j.RequiredCash=H.RecordPrice(args[1])
@@ -209,8 +213,8 @@ return function(P, RS, WS, HTTP, E)
                 end
             end end
             H.Log("PlacementIntent",{Command=command,Unit=args[1],Position={args[2].X,args[2].Y,args[2].Z},Param=args[3],Cash=H.Cash(),OwnedUnits=#H.Units()})
-        elseif args.n==1 and raw.Snapshot.Info[args[1]]then
-            j.Intent="Unit";j.Unit=args[1];j.Before=raw.Snapshot.Info[j.Unit]
+        elseif unitInfo then
+            j.Intent="Unit";j.Unit=args[1];j.Before=unitInfo
             for kind,route in pairs(H.RecordRoutes or {})do if route==command then j.ExpectedKind=kind end end
             for kind,native in pairs(H.NativeCommands)do if native==command then j.ExpectedKind=kind end end
             if not j.ExpectedKind and H.RecordCommandKind then j.ExpectedKind=H.RecordCommandKind(command)end
@@ -222,20 +226,19 @@ return function(P, RS, WS, HTTP, E)
                     pending.SeenLevel=math.max(pending.SeenLevel or pending.Before.Level,j.Before.Level)
                     pending.SeenTarget=j.Before.Target
                 end
+                if pending.Intent=="Unit"and pending.Unit==j.Unit and pending.Command==command then
+                    pending.Underfunded=pending.Underfunded and j.Underfunded
+                    pending.LastIntentAt=raw.Clock;pending.Deadline=raw.Clock+15
+                    pending.Requests=(pending.Requests or 1)+1
+                    H.Log("BurstIntentMerged",{Kind=j.ExpectedKind or "Unknown",Requests=pending.Requests})
+                    return pending
+                end
                 if pending.Intent=="Unit"and pending.Unit==j.Unit and (not j.ExpectedKind or not pending.ExpectedKind)then
                     H.Fail("Overlapping unresolved unit commands cannot be attributed safely; export Debug");return
                 end
-                if pending.Intent=="Unit"and pending.Unit==j.Unit and pending.Command==command and j.ExpectedKind then
-                    pending.Underfunded=pending.Underfunded and j.Underfunded
-                    pending.LastIntentAt=raw.Clock;pending.Deadline=raw.Clock+8
-                    pending.Requests=(pending.Requests or 1)+1
-                    H.Log("BurstIntentMerged",{Kind=j.ExpectedKind,Requests=pending.Requests})
-                    return pending
-                end
             end
         elseif args.n==1 and typeof(args[1])=="Instance"then
-            if not args[1].Parent or not H.Own(args[1])then H.Log("IgnoredStaleUnitRequest",{Command=command});return end
-            H.Fail("Unit command has no pre-send snapshot; repeat the test with slower actions");return
+            H.Log("IgnoredStaleUnitRequest",{Command=command});return
         else H.Log("IgnoredSignature",{Command=command,Arguments=args.n});return end
         H.Jobs[#H.Jobs+1]=j;return j
     end
@@ -251,6 +254,11 @@ return function(P, RS, WS, HTTP, E)
             action.Handle=H.RecordHandles[j.Unit]
             if not action.Handle then
                 if H.PendingPlacementFor(j.Unit)then return end
+                if not j.Unit.Parent then
+                    for _,list in ipairs({H.Jobs,H.LateRecordJobs or {}})do for _,job in ipairs(list)do
+                        if job.Intent=="Place"and not job.Superseded and job.Args[1]==j.Unit.Name then return end
+                    end end
+                end
                 return nil,"Unit command has no recorded placement; stop and export Debug"
             end
             if not j.Unit.Parent then
@@ -337,7 +345,7 @@ return function(P, RS, WS, HTTP, E)
                 local reason=j.RejectionHint or (j.Underfunded and "Insufficient cash"or "No replicated change; rejection reason unavailable")
                 H.Log(j.Underfunded and "IgnoredUnaffordableIntent"or "IgnoredUnconfirmedIntent",{
                     Kind=j.ExpectedKind or j.Intent,Command=j.Command,Cash=j.CashAtRequest,Cost=j.RequiredCash,Reason=reason})
-                H.LateRecordJobs=H.LateRecordJobs or {};j.LateUntil=os.clock()+30
+                H.LateRecordJobs=H.LateRecordJobs or {};j.LateUntil=os.clock()+45
                 H.LateRecordJobs[#H.LateRecordJobs+1]=j
                 if #H.LateRecordJobs>128 then table.remove(H.LateRecordJobs,1)end
                 table.remove(H.Jobs,i);H.SetStatus("Recording | ignored unconfirmed "..(j.ExpectedKind or j.Intent));return
@@ -570,7 +578,14 @@ return function(P, RS, WS, HTTP, E)
             end
         end
         H.Recording=false;H.DetachObserver()
-        if #H.Jobs>0 and not H.Fault then H.Fail("Pending actions were not confirmed; not saving partial macro")end
+        if #H.Jobs>0 and not H.Fault then
+            if #H.Actions>0 then
+                H.Log("DroppedUnconfirmedOnStop",{Pending=#H.Jobs,Actions=#H.Actions})
+                H.Jobs={}
+            else
+                H.Fail("Pending actions were not confirmed; not saving partial macro")
+            end
+        end
         local ok,why=H.Save();H.Debug();return ok,why
     end
     function H.MigrateProfile(data)
@@ -802,11 +817,39 @@ return function(P, RS, WS, HTTP, E)
         if a.Kind=="Place"then
             local prior={};for _,t in ipairs(H.Units())do prior[t]=true end
             local pos=Vector3.new(table.unpack(a.Position))
-            local ok,why=H.Send(H.PlayRoutes[a.Kind],a.Name,pos,a.Param);if not ok then return false,why end
-            local t,err=H.Wait(function()return H.FindPlaced(a.Name,pos,prior)end,8,serial)
-            if not t then return false,err.."; placement not resent"end
-            H.Handles[a.Handle]=t;return true
-
+            local price=H.RecordPrice(a.Name)
+            local knownPrice=H.Number(price)and price>=0
+            local cashWaitLeft=20
+            local sentCount=0
+            while sentCount<=5 do
+                if not H.Alive(serial)then return false,"Cancelled"end
+                local t,why=H.FindPlaced(a.Name,pos,prior)
+                if why then return false,why end
+                if t then H.Handles[a.Handle]=t;return true end
+                local cash=H.Cash()
+                if knownPrice and H.Number(cash)and cash<price then
+                    if cashWaitLeft<=0 then return false,"Waiting for placement cash timed out"end
+                    local w,werr=H.Wait(function()
+                        local found,ferr=H.FindPlaced(a.Name,pos,prior)
+                        if found or ferr then return found,ferr end
+                        local c=H.Cash()
+                        return H.Number(c)and c>=price
+                    end,math.min(1,cashWaitLeft),serial)
+                    cashWaitLeft=cashWaitLeft-1
+                    local found,ferr=H.FindPlaced(a.Name,pos,prior)
+                    if ferr then return false,ferr end
+                    if found then H.Handles[a.Handle]=found;return true end
+                    if not w and not H.Alive(serial)then return false,werr or "Cancelled"end
+                else
+                    local ok,sendErr=H.Send(H.PlayRoutes[a.Kind],a.Name,pos,a.Param);if not ok then return false,sendErr end
+                    sentCount=sentCount+1
+                    local found,err=H.Wait(function()return H.FindPlaced(a.Name,pos,prior)end,3,serial)
+                    if found then H.Handles[a.Handle]=found;return true end
+                    if not H.Alive(serial)then return false,err or "Cancelled"end
+                    if err and not tostring(err):find("^No replicated confirmation")then return false,err end
+                end
+            end
+            return false,"Placement not confirmed after "..sentCount.." attempts"
         end
         local t=H.Handles[a.Handle]
         if not t then return false,"Missing runtime handle "..tostring(a.Handle)end
@@ -821,19 +864,42 @@ return function(P, RS, WS, HTTP, E)
                 if not H.Alive(serial)then return false,"Cancelled"end
                 local previous=H.Info(t).Target
                 if previous==a.Target then return true end
-                local sent,why=H.Send(H.PlayRoutes.Target,t);if not sent then return false,why end
-                local changed,reason=H.Wait(function()
-                    if not H.Own(t)then return nil,"Unit disappeared while changing target"end
-                    return H.Info(t).Target~=previous
-                end,8,serial)
-                if not changed then return false,reason end
+                local stepDone=false
+                local lastReason
+                for _=0,3 do
+                    if not H.Alive(serial)then return false,"Cancelled"end
+                    if not H.Own(t)then return false,"Unit disappeared while changing target"end
+                    if H.Info(t).Target~=previous then stepDone=true;break end
+                    local sent,why=H.Send(H.PlayRoutes.Target,t);if not sent then return false,why end
+                    local changed,reason=H.Wait(function()
+                        if not H.Own(t)then return nil,"Unit disappeared while changing target"end
+                        return H.Info(t).Target~=previous
+                    end,4,serial)
+                    if changed then stepDone=true;break end
+                    if not H.Alive(serial)then return false,reason or "Cancelled"end
+                    if reason and not tostring(reason):find("^No replicated confirmation")then return false,reason end
+                    lastReason=reason
+                end
+                if not stepDone then return false,lastReason or "Target change not confirmed"end
                 if H.Info(t).Target==a.Target then return true end
             end
             return false,"Recorded target could not be reached within 16 confirmed steps"
         end
+        if a.Kind=="Sell"then
+            local lastReason
+            for _=0,4 do
+                if not H.Alive(serial)then return false,"Cancelled"end
+                if not t.Parent then return true end
+                local ok,why=H.Send(H.PlayRoutes[a.Kind],t);if not ok then return false,why end
+                local confirmed,err=H.Wait(function()return not t.Parent end,3,serial)
+                if confirmed then return true end
+                if not H.Alive(serial)then return false,err or "Cancelled"end
+                lastReason=err
+            end
+            return false,lastReason or "Sell not confirmed"
+        end
         local ok,why=H.Send(H.PlayRoutes[a.Kind],t);if not ok then return false,why end
         local confirmed,err=H.Wait(function()
-            if a.Kind=="Sell"then return not t.Parent end
             if not H.Own(t)then return nil,"Unit disappeared while confirming action"end
             local now=H.Info(t)
             if a.Kind=="Upgrade"then return now.Level>=a.Level end
@@ -901,7 +967,7 @@ return function(P, RS, WS, HTTP, E)
 -- Shared modern/Legacy upgrade recovery. Placement and target execution stay unchanged.
 do
  local executeUpgradeBase=H.Execute
- local interval,maxRetries=2,5
+ local interval,maxRetries=3,5
  function H.Execute(action,serial)
   if action.Kind~="Upgrade" then return executeUpgradeBase(action,serial) end
   local unit=H.Handles[action.Handle]
@@ -916,8 +982,8 @@ do
    if info.Level>=action.Level then return true end
    return false,nil,info.Level
   end
-  local sentCount,lastReason=0,nil
-  for retry=0,maxRetries do
+  local sentCount,cashWaitLeft,lastReason=0,30,nil
+  while sentCount<=maxRetries do
    local complete,why,level=inspect()
    if complete or why then return complete==true,why end
    local price=H.RecordPrice(unit.Name,level)
@@ -936,12 +1002,17 @@ do
     if not route then return false,"Upgrade route unavailable" end
     sent,reason=H.Send(route,unit)
     sentCount=sentCount+1
-   else reason="Waiting for upgrade cash" end
+   else
+    if cashWaitLeft<=0 then return false,"Waiting for upgrade cash timed out" end
+    cashWaitLeft=cashWaitLeft-0.5
+    reason="Waiting for upgrade cash"
+   end
    lastReason=reason or "No replicated upgrade confirmation"
    H.Log("UpgradeRetry",{Index=H.Index,Handle=action.Handle,Name=unit.Name,Level=level,
-    Goal=action.Level,Retry=retry,MaxRetries=maxRetries,Interval=interval,Sent=sent==true,
+    Goal=action.Level,Retry=sentCount,MaxRetries=maxRetries,Interval=interval,Sent=sent==true,
     Cash=cash,Cost=price,Reason=reason,Round=round})
-   local deadline=os.clock()+interval
+   local waitWindow=sent and interval or 0.5
+   local deadline=os.clock()+waitWindow
    repeat
     complete,why=inspect()
     if complete or why then return complete==true,why end
@@ -955,7 +1026,7 @@ do
   if complete or why then return complete==true,why end
   H.Log("UpgradeRetryExhausted",{Index=H.Index,Handle=action.Handle,Retries=maxRetries,
    Interval=interval,Requests=sentCount,Reason=lastReason})
-  return false,"Upgrade not confirmed after 5 retries at 2s intervals"
+  return false,"Upgrade not confirmed after "..maxRetries.." retries at "..interval.."s intervals"
  end
 end
 
@@ -1414,7 +1485,7 @@ local run,err=loadstring(s,"ToiletTDHub");assert(run,err);run()]]
     end
     function H.ObserveWave()
         local wave=H.Wave()
-        if H.ObservedWave~=nil and H.ObservedWave~=wave then H.WaveStartedAt=os.clock()end
+        if (H.ObservedWave==nil and wave>=1)or(H.ObservedWave~=nil and H.ObservedWave~=wave)then H.WaveStartedAt=os.clock()end
         H.ObservedWave=wave
     end
     function H.WaveElapsed()
@@ -2879,6 +2950,8 @@ return function(H, E, contracts, P, RS)
         return ok,why
     end
     function H.CheckRecordingCoverage(settled)
+        if not settled and #H.Raw>0 then return true end
+        local lagGrace=12
         local function missing(unit,kind,message)
             for _,list in ipairs({H.Jobs,H.LateRecordJobs or {}}) do
                 for _,job in ipairs(list) do
@@ -2887,13 +2960,13 @@ return function(H, E, contracts, P, RS)
             end
             local entry=H.RecordAudit[unit]
             entry.MissingAt=entry.MissingAt or {};entry.MissingAt[kind]=entry.MissingAt[kind] or os.clock()
-            if settled or os.clock()-entry.MissingAt[kind]>3 then return message end
+            if settled or os.clock()-entry.MissingAt[kind]>lagGrace then return message end
         end
         H.UncapturedUnits=H.UncapturedUnits or {}
         for _,unit in ipairs(H.Units()) do
             if not H.RecordHandles[unit] and not H.PendingPlacementFor(unit) then
                 local first=H.UncapturedUnits[unit] or os.clock();H.UncapturedUnits[unit]=first
-                if settled or os.clock()-first>3 then return false,"Placement bypassed the game network table; previous file preserved" end
+                if settled or os.clock()-first>lagGrace then return false,"Placement bypassed the game network table; previous file preserved" end
             else H.UncapturedUnits[unit]=nil end
         end
         for unit,entry in pairs(H.RecordAudit or {}) do
