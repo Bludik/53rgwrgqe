@@ -1,0 +1,145 @@
+-- Legacy TTD wrapper: adds working Auto Skip + Cursor/Settings fix + 240 FPS alongside Kero Legacy Hub
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local P = Players.LocalPlayer
+while not P do task.wait(0.1); P = Players.LocalPlayer end
+
+do
+    local setCap = setfpscap or set_fps_cap or setfps
+    if type(setCap) == "function" then pcall(setCap, 240) end
+end
+
+local ENV = (type(getgenv) == "function" and getgenv()) or _G
+if ENV.__LegacyTTDFix and type(ENV.__LegacyTTDFix.Destroy) == "function" then
+    pcall(ENV.__LegacyTTDFix.Destroy)
+end
+
+local Fix = {
+    Running = true,
+    AutoSkip = true,
+    LastSkipAt = 0,
+}
+ENV.__LegacyTTDFix = Fix
+
+local function isVisible(obj)
+    local cur = obj
+    while cur do
+        if cur:IsA("GuiObject") and not cur.Visible then return false end
+        if cur:IsA("ScreenGui") and not cur.Enabled then return false end
+        cur = cur.Parent
+    end
+    return true
+end
+
+local function findSkipButton()
+    local pg = P:FindFirstChildOfClass("PlayerGui")
+    if not pg then return nil end
+    for _, desc in ipairs(pg:GetDescendants()) do
+        if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and type(desc.Text) == "string" and desc.Text:find("Skip Wave", 1, true) and isVisible(desc) then
+            if desc:IsA("GuiButton") then return desc end
+            local parentBtn = desc:FindFirstAncestorWhichIsA("GuiButton")
+            if parentBtn and isVisible(parentBtn) then return parentBtn end
+            return desc
+        end
+    end
+    return nil
+end
+
+local function fireGuiButton(button)
+    if not button then return false end
+    if not button:IsA("GuiButton") then
+        button = button:FindFirstChildWhichIsA("GuiButton", true) or button:FindFirstAncestorWhichIsA("GuiButton")
+        if not button then return false end
+    end
+    local fired = false
+    for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+        local okSig, sig = pcall(function() return button[sigName] end)
+        if okSig and sig then
+            if type(firesignal) == "function" then
+                if pcall(firesignal, sig) then fired = true end
+            end
+            if not fired and type(getconnections) == "function" then
+                local okConn, conns = pcall(getconnections, sig)
+                if okConn and type(conns) == "table" then
+                    for _, conn in ipairs(conns) do
+                        if conn and conn.Fire then
+                            pcall(function() conn:Fire() end)
+                            fired = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return fired
+end
+
+-- Small floating Auto Skip toggle (DisplayOrder = 5, Modal = false)
+local gui = Instance.new("ScreenGui")
+gui.Name = "LegacyAutoSkipFix"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = false
+gui.DisplayOrder = 5
+
+local pg = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
+if pg then
+    pcall(function() gui.Parent = pg end)
+end
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.fromOffset(130, 30)
+btn.Position = UDim2.new(0.5, -65, 0, 6)
+btn.BorderSizePixel = 0
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 12
+btn.Modal = false
+btn.Active = true
+btn.Draggable = true
+btn.Parent = gui
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+local function refreshBtn()
+    btn.Text = "Auto Skip: " .. (Fix.AutoSkip and "ON" or "OFF")
+    btn.BackgroundColor3 = Fix.AutoSkip and Color3.fromRGB(46, 125, 78) or Color3.fromRGB(60, 45, 50)
+    btn.TextColor3 = Color3.fromRGB(245, 248, 255)
+end
+refreshBtn()
+
+btn.Activated:Connect(function()
+    Fix.AutoSkip = not Fix.AutoSkip
+    refreshBtn()
+end)
+
+function Fix.Destroy()
+    Fix.Running = false
+    pcall(function() gui:Destroy() end)
+end
+
+-- Auto Skip + Cursor/Settings loop
+task.spawn(function()
+    while Fix.Running do
+        pcall(function()
+            if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                UIS.MouseBehavior = Enum.MouseBehavior.Default
+            end
+            UIS.MouseIconEnabled = true
+        end)
+        if Fix.AutoSkip and (os.clock() - Fix.LastSkipAt) >= 1.2 then
+            pcall(function()
+                local skipBtn = findSkipButton()
+                if skipBtn then
+                    Fix.LastSkipAt = os.clock()
+                    fireGuiButton(skipBtn)
+                end
+            end)
+        end
+        task.wait(0.4)
+    end
+end)
+
+-- Run Kero Legacy TTD Hub
+local source = game:HttpGet("https://raw.githubusercontent.com/KeroTwT/Kero-Hub/refs/heads/main/Sources/Legacy%20Toilet%20Tower%20Defense", true)
+return assert(loadstring(source, "KeroLegacyTDRelease"))()
