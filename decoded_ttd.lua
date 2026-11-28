@@ -28517,8 +28517,19 @@ local function call(fn)
         elseif accepted==false then H.Notify(why or "Action unavailable");H.Debug()end
     end
 end
-local ui=E.__KeroTTDWindUI
-if not ui then ui=loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))();E.__KeroTTDWindUI=ui end
+do
+    local containers={}
+    if type(gethui)=="function"then local ok,g=pcall(gethui);if ok and g then containers[#containers+1]=g end end
+    local okCore,core=pcall(game.GetService,game,"CoreGui");if okCore and core then containers[#containers+1]=core end
+    local pg=P:FindFirstChildOfClass("PlayerGui");if pg then containers[#containers+1]=pg end
+    for _,c in ipairs(containers)do
+        for _,child in ipairs(c:GetChildren())do
+            if child:IsA("ScreenGui")and child.Name=="WindUI"then pcall(function()child:Destroy()end)end
+        end
+    end
+end
+local ui=loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+E.__KeroTTDWindUI=ui
 if not H.Running then return end
 H.UI=ui
 local window=KeroBrand.Bind(ui:CreateWindow(KeroBrand.Check({Title="Toilet Tower Defense Hub",Author=KeroBrand.Author,
