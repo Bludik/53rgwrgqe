@@ -64,16 +64,18 @@ if type(gethui) == "function" then
     if ok and hui then pcall(function() dumpContainer("gethui", hui) end) end
 end
 
-local fullText = table.concat(out, "\n")
+local header = "--- SKIP MATCHES (" .. #matches .. ") ---\n" .. (#matches > 0 and table.concat(matches, "\n") or "(none)") .. "\n\n--- FULL GUI DUMP (" .. #out .. " lines) ---\n"
+local fullText = header .. table.concat(out, "\n")
 
 if type(writefile) == "function" then
     pcall(writefile, "gui_dump.txt", fullText)
     print("[GUI DUMP] Saved to gui_dump.txt (" .. #out .. " lines)")
 end
 
-if type(setclipboard) == "function" then
-    pcall(setclipboard, #matches > 0 and table.concat(matches, "\n") or fullText)
-    print("[GUI DUMP] Copied " .. (#matches > 0 and "Skip matches" or "full dump") .. " to clipboard!")
+local clip = setclipboard or toclipboard or (syn and syn.write_clipboard) or (Clipboard and Clipboard.set)
+if type(clip) == "function" then
+    pcall(clip, fullText)
+    print("[GUI DUMP] Copied FULL dump (" .. #fullText .. " chars) to clipboard!")
 end
 
 print("--- SKIP MATCHES (" .. #matches .. ") ---")
