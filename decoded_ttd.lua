@@ -27269,7 +27269,7 @@ local run,err=loadstring(s,"ToiletTDHub");assert(run,err);run()]]
         end
         local wave=H.Wave()
         if not canSkip or H.MatchEnded or not H.IsMatch()then H.SkipState=nil;H.SkipNextTry=nil;return end
-        if H.Playing and H.PlaybackHasSkip or not H.S.AutoSkip or not H.Running then return end
+        if not H.S.AutoSkip or not H.Running then return end
         if H.SkipState and(H.SkipState.Round~=H.Round or H.SkipState.Wave~=wave)then H.SkipState=nil end
         local voters=skip and skip:FindFirstChild("VotedPlayers")
         local voted=voters and voters:FindFirstChild(tostring(P.UserId))~=nil
