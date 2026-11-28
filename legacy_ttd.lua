@@ -35,6 +35,38 @@ local function isVisible(obj)
     return true
 end
 
+local function isRedColor(c)
+    return typeof(c) == "Color3" and c.R > 0.55 and c.G < 0.35 and c.B < 0.35
+end
+
+local function findRedAutoSkipButton()
+    local pg = P:FindFirstChildOfClass("PlayerGui")
+    if not pg then return nil end
+    for _, desc in ipairs(pg:GetDescendants()) do
+        if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and type(desc.Text) == "string" and desc.Text:lower():find("auto skip", 1, true) and isVisible(desc) then
+            local container = desc.Parent
+            if container then
+                for _, scope in ipairs({container, container.Parent}) do
+                    if scope then
+                        for _, item in ipairs(scope:GetDescendants()) do
+                            if item:IsA("GuiButton") and isVisible(item) then
+                                if isRedColor(item.BackgroundColor3) then return item end
+                                for _, sub in ipairs(item:GetChildren()) do
+                                    if sub:IsA("GuiObject") and isRedColor(sub.BackgroundColor3) then return item end
+                                end
+                            end
+                        end
+                        if scope:IsA("GuiButton") and isVisible(scope) and isRedColor(scope.BackgroundColor3) then
+                            return scope
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function findSkipButton()
     local pg = P:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
@@ -144,6 +176,12 @@ task.spawn(function()
         end)
         if Fix.AutoSkip and (os.clock() - Fix.LastSkipAt) >= 1.2 then
             pcall(function()
+                local redAuto = findRedAutoSkipButton()
+                if redAuto then
+                    Fix.LastSkipAt = os.clock()
+                    fireGuiButton(redAuto)
+                    return
+                end
                 local skipBtn = findSkipButton()
                 if skipBtn then
                     Fix.LastSkipAt = os.clock()
