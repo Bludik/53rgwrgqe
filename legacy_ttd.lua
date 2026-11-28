@@ -4,6 +4,7 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local P = Players.LocalPlayer
 while not P do task.wait(0.1); P = Players.LocalPlayer end
 
@@ -55,13 +56,13 @@ local function fireGuiButton(button)
         if not button then return false end
     end
     local fired = false
-    for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+    for _, sigName in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up"}) do
         local okSig, sig = pcall(function() return button[sigName] end)
         if okSig and sig then
             if type(firesignal) == "function" then
                 if pcall(firesignal, sig) then fired = true end
             end
-            if not fired and type(getconnections) == "function" then
+            if type(getconnections) == "function" then
                 local okConn, conns = pcall(getconnections, sig)
                 if okConn and type(conns) == "table" then
                     for _, conn in ipairs(conns) do
@@ -74,6 +75,20 @@ local function fireGuiButton(button)
             end
         end
     end
+    if not fired then
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            local inset = GuiService:GetGuiInset()
+            local pos = button.AbsolutePosition
+            local sz = button.AbsoluteSize
+            local x = pos.X + sz.X * 0.5 + inset.X
+            local y = pos.Y + sz.Y * 0.5 + inset.Y
+            vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+            task.wait(0.05)
+            vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+            fired = true
+        end)
+    end
     return fired
 end
 
@@ -82,7 +97,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "LegacyAutoSkipFix"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = false
-gui.DisplayOrder = 5
+gui.DisplayOrder = 50
 
 local pg = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
 if pg then
@@ -90,8 +105,8 @@ if pg then
 end
 
 local btn = Instance.new("TextButton")
-btn.Size = UDim2.fromOffset(130, 30)
-btn.Position = UDim2.new(0.5, -65, 0, 6)
+btn.Size = UDim2.fromOffset(135, 32)
+btn.Position = UDim2.new(0, 14, 0, 80)
 btn.BorderSizePixel = 0
 btn.Font = Enum.Font.GothamBold
 btn.TextSize = 12
