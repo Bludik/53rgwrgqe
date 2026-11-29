@@ -26654,16 +26654,34 @@ return function(P, RS, WS, HTTP, E)
         if a.Kind=="Skip"and H.ExecuteRecordedSkip then return H.ExecuteRecordedSkip(a,serial)end
         if a.Kind=="Place"then
             local prior={};for _,t in ipairs(H.Units())do prior[t]=true end
-            local pos=Vector3.new(table.unpack(a.Position))
+            local basePos=Vector3.new(table.unpack(a.Position))
             local price=H.RecordPrice(a.Name)
             local knownPrice=H.Number(price)and price>=0
             local cashWaitLeft=180
             local sentCount=0
             local maxAttempts=knownPrice and 15 or 45
+            -- Смещения для обхода хитбоксов: сначала оригинал, потом ±1.5, ±3 по X и Z
+            local nudges={
+                {0,0},{-1.5,0},{1.5,0},{0,-1.5},{0,1.5},
+                {-3,0},{3,0},{0,-3},{0,3},{-1.5,-1.5},{1.5,1.5},
+            }
+            -- FindPlaced с расширенным радиусом (для смещённых попыток)
+            local function findPlacedRadius(name,refPos,before,radius)
+                local found
+                for _,t in ipairs(H.Units())do
+                    local at=H.Position(t)
+                    if not before[t]and (not H.Recording or not H.RecordHandles[t])and t.Name==name and at and (Vector3.new(at.X,0,at.Z)-Vector3.new(refPos.X,0,refPos.Z)).Magnitude<radius then
+                        if found then return nil,"More than one new matching unit; refusing ambiguous binding"end
+                        found=t
+                    end
+                end
+                return found
+            end
             while sentCount<=maxAttempts do
                 if not H.Alive(serial)then return false,"Cancelled"end
                 if H.MatchEnded then return false,"Match ended"end
-                local t,why=H.FindPlaced(a.Name,pos,prior)
+                -- Проверяем появился ли юнит (расширенный радиус 4 studs на случай смещения)
+                local t,why=findPlacedRadius(a.Name,basePos,prior,4)
                 if why then return false,why end
                 if t then H.Handles[a.Handle]=t;return true end
                 local cash=H.Cash()
@@ -26671,22 +26689,25 @@ return function(P, RS, WS, HTTP, E)
                     if cashWaitLeft<=0 then return false,"Waiting for placement cash timed out"end
                     local w,werr=H.Wait(function()
                         if H.MatchEnded then return nil,"Match ended"end
-                        local found,ferr=H.FindPlaced(a.Name,pos,prior)
+                        local found,ferr=findPlacedRadius(a.Name,basePos,prior,4)
                         if found or ferr then return found,ferr end
                         local c=H.Cash()
                         return H.Number(c)and c>=price
                     end,math.min(1,cashWaitLeft),serial)
                     cashWaitLeft=cashWaitLeft-1
-                    local found,ferr=H.FindPlaced(a.Name,pos,prior)
+                    local found,ferr=findPlacedRadius(a.Name,basePos,prior,4)
                     if ferr then return false,ferr end
                     if found then H.Handles[a.Handle]=found;return true end
                     if not w and not H.Alive(serial)then return false,werr or "Cancelled"end
                 else
+                    -- Выбираем смещение: первые 3 попытки — оригинал, потом чередуем
+                    local nudge=nudges[math.min(sentCount+1,#nudges)]
+                    local pos=basePos+Vector3.new(nudge[1],0,nudge[2])
                     local ok,sendErr=H.Send(H.PlayRoutes[a.Kind],a.Name,pos,a.Param);if not ok then return false,sendErr end
                     sentCount=sentCount+1
                     local found,err=H.Wait(function()
                         if H.MatchEnded then return nil,"Match ended"end
-                        return H.FindPlaced(a.Name,pos,prior)
+                        return findPlacedRadius(a.Name,basePos,prior,4)
                     end,2.5,serial)
                     if found then H.Handles[a.Handle]=found;return true end
                     if not H.Alive(serial)then return false,err or "Cancelled"end
@@ -28503,7 +28524,7 @@ if not game:IsLoaded()then game.Loaded:Wait()end
 -- Legacy shares the parent universe; route its exact places before creating the modern TTD UI.
 -- __LEGACY_DISPATCH_BEGIN__
 if game.PlaceId==93712201161812 or game.PlaceId==131703399727686 then
-    local source=game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=7",true)
+    local source=game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=8",true)
     return assert(loadstring(source,"KeroLegacyTDRelease"))()
 end
 -- __LEGACY_DISPATCH_END__
