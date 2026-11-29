@@ -150,33 +150,58 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = false
 gui.DisplayOrder = 50
 
-local function parentGui()
-    -- Try gethui first (survives teleport best), then CoreGui, then PlayerGui
+-- Уничтожаем любые старые дубликаты GUI по имени (на случай двойного запуска)
+local function killOldGuis()
+    local targets = {}
     if type(gethui) == "function" then
         local ok, h = pcall(gethui)
-        if ok and h and pcall(function() gui.Parent = h end) and gui.Parent == h then return end
+        if ok and h then targets[#targets+1] = h end
     end
     local okCG, cg = pcall(function() return game:GetService("CoreGui") end)
-    if okCG and cg and pcall(function() gui.Parent = cg end) and gui.Parent == cg then return end
+    if okCG and cg then targets[#targets+1] = cg end
+    local pg0 = P:FindFirstChildOfClass("PlayerGui")
+    if pg0 then targets[#targets+1] = pg0 end
+    for _, container in ipairs(targets) do
+        for _, ch in ipairs(container:GetChildren()) do
+            if ch.Name == "LegacyAutoSkipFix" then
+                pcall(function() ch:Destroy() end)
+            end
+        end
+    end
+end
+killOldGuis()
+
+local guiParent -- запоминаем куда запарентили
+local function parentGui()
+    if type(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok and h and pcall(function() gui.Parent = h end) and gui.Parent == h then
+            guiParent = h; return
+        end
+    end
+    local okCG, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okCG and cg and pcall(function() gui.Parent = cg end) and gui.Parent == cg then
+        guiParent = cg; return
+    end
     local pg2 = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
-    if pg2 then pcall(function() gui.Parent = pg2 end) end
+    if pg2 then pcall(function() gui.Parent = pg2 end); guiParent = pg2 end
 end
 parentGui()
 
--- Re-parent gui whenever it gets orphaned (after map teleport)
+-- Репарент только если gui реально потерял родителя (не nil-parent у gethui!)
+local function checkAndReparent()
+    if not Fix.Running or not gui then return end
+    -- gui потерян если его родитель не тот же что был, либо gui.Parent == nil
+    if gui.Parent == nil then parentGui() end
+end
+
 P:GetPropertyChangedSignal("Character"):Connect(function()
-    task.delay(0.5, function()
-        if not Fix.Running then return end
-        if not gui or not gui.Parent then parentGui() end
-    end)
+    task.delay(0.5, checkAndReparent)
 end)
--- Also watch PlayerGui for replacement
 task.spawn(function()
     while Fix.Running do
-        task.wait(2)
-        if gui and (not gui.Parent or gui.Parent.Parent == nil) then
-            parentGui()
-        end
+        task.wait(3)
+        checkAndReparent()
     end
 end)
 
