@@ -150,10 +150,35 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = false
 gui.DisplayOrder = 50
 
-local pg = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
-if pg then
-    pcall(function() gui.Parent = pg end)
+local function parentGui()
+    -- Try gethui first (survives teleport best), then CoreGui, then PlayerGui
+    if type(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok and h and pcall(function() gui.Parent = h end) and gui.Parent == h then return end
+    end
+    local okCG, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okCG and cg and pcall(function() gui.Parent = cg end) and gui.Parent == cg then return end
+    local pg2 = P:FindFirstChildOfClass("PlayerGui") or P:WaitForChild("PlayerGui", 10)
+    if pg2 then pcall(function() gui.Parent = pg2 end) end
 end
+parentGui()
+
+-- Re-parent gui whenever it gets orphaned (after map teleport)
+P:GetPropertyChangedSignal("Character"):Connect(function()
+    task.delay(0.5, function()
+        if not Fix.Running then return end
+        if not gui or not gui.Parent then parentGui() end
+    end)
+end)
+-- Also watch PlayerGui for replacement
+task.spawn(function()
+    while Fix.Running do
+        task.wait(2)
+        if gui and (not gui.Parent or gui.Parent.Parent == nil) then
+            parentGui()
+        end
+    end
+end)
 
 local btn = Instance.new("TextButton")
 btn.Size = UDim2.fromOffset(135, 32)
@@ -239,7 +264,7 @@ end)
 
 -- Ensure legacy_ttd.lua re-executes on map teleport instead of only original Kero-Hub
 do
-    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end task.wait(1.5) loadstring(game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=7", true))()'
+    local qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end local P=game:GetService("Players") while not P.LocalPlayer do task.wait(0.1) end task.wait(2) for i=1,3 do local ok,s=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=9", true) end) if ok and type(s)=="string" and #s>100 then local fn=loadstring(s) if fn then fn() break end end task.wait(1.5) end'
     local origQueue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(origQueue) == "function" then
         pcall(origQueue, qCode)
@@ -268,6 +293,18 @@ do
     end
 end
 
--- Run Kero Legacy TTD Hub
-local source = game:HttpGet("https://raw.githubusercontent.com/KeroTwT/Kero-Hub/refs/heads/main/Sources/Legacy%20Toilet%20Tower%20Defense", true)
-return assert(loadstring(source, "KeroLegacyTDRelease"))()
+-- Run Kero Legacy TTD Hub (retry HttpGet up to 3 times on slow match loads)
+local source
+for i = 1, 3 do
+    local ok, res = pcall(function()
+        return game:HttpGet("https://raw.githubusercontent.com/KeroTwT/Kero-Hub/refs/heads/main/Sources/Legacy%20Toilet%20Tower%20Defense", true)
+    end)
+    if ok and type(res) == "string" and #res > 100 then
+        source = res
+        break
+    end
+    task.wait(1.5)
+end
+if source then
+    return assert(loadstring(source, "KeroLegacyTDRelease"))()
+end
