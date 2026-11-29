@@ -287,9 +287,32 @@ task.spawn(function()
     end
 end)
 
--- Ensure legacy_ttd.lua re-executes on map teleport instead of only original Kero-Hub
-local _origQueue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
-local _qCode = 'if not game:IsLoaded() then game.Loaded:Wait() end local P=game:GetService("Players") while not P.LocalPlayer do task.wait(0.1) end task.wait(3) for i=1,5 do local ok,s=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=10",true) end) if ok and type(s)=="string" and #s>100 then local fn=loadstring(s) if fn then fn() break end end task.wait(2) end'
+-- Auto re-inject on Replay/teleport
+local _origQueue
+for _, name in ipairs({"queue_on_teleport","queueonteleport"}) do
+    if type(rawget and rawget(getfenv and getfenv() or _G, name) or _G[name]) == "function" then
+        _origQueue = _G[name]; break
+    end
+end
+if not _origQueue and type(getgenv) == "function" then
+    local g = pcall(getgenv) and getgenv() or {}
+    _origQueue = g.queue_on_teleport or g.queueonteleport
+end
+if not _origQueue then _origQueue = queue_on_teleport or queueonteleport end
+if not _origQueue and syn then _origQueue = syn.queue_on_teleport end
+
+local _qCode = [[if not game:IsLoaded() then game.Loaded:Wait() end
+local lp = game:GetService("Players").LocalPlayer
+while not lp do task.wait(0.1); lp=game:GetService("Players").LocalPlayer end
+task.wait(3)
+for i=1,6 do
+    local ok,s=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Bludik/53rgwrgqe/main/legacy_ttd.lua?v=11",true) end)
+    if ok and type(s)=="string" and #s>200 then
+        local fn,err=loadstring(s)
+        if fn then fn(); break end
+    end
+    task.wait(2)
+end]]
 
 local function reQueue()
     if type(_origQueue) == "function" then
@@ -297,36 +320,44 @@ local function reQueue()
     end
 end
 
-if type(_origQueue) == "function" then
-    -- Перезаписываем в getgenv чтобы перехватить вызов от Kero Hub
-    local function wrappedQueue(code)
-        if type(code) == "string" and code:find("KeroTwT/Kero-Hub", 1, true) then
-            return _origQueue(_qCode)
-        end
-        return _origQueue(code)
+-- Показываем предупреждение если queue_on_teleport не поддерживается
+if type(_origQueue) ~= "function" then
+    -- Нет queue_on_teleport — создаём видимое сообщение на кнопке
+    task.spawn(function()
+        task.wait(1)
+        btn.Text = "⚠ NO queue_on_teleport"
+        btn.BackgroundColor3 = Color3.fromRGB(180, 60, 0)
+        task.wait(4)
+        refreshBtn()
+    end)
+else
+    -- Перезаписываем в getgenv — wrappedQueue ВСЕГДА ставит наш код
+    -- (Kero Hub тоже загрузится — наш qCode грузит legacy_ttd.lua, а та грузит Kero Hub)
+    local function wrappedQueue(_code)
+        return _origQueue(_qCode)
     end
     pcall(function()
         if type(getgenv) == "function" then
             local g = getgenv()
-            if g.queue_on_teleport then g.queue_on_teleport = wrappedQueue end
-            if g.queueonteleport then g.queueonteleport = wrappedQueue end
-            if g.syn and g.syn.queue_on_teleport then g.syn.queue_on_teleport = wrappedQueue end
+            if g.queue_on_teleport ~= nil then g.queue_on_teleport = wrappedQueue end
+            if g.queueonteleport ~= nil then g.queueonteleport = wrappedQueue end
+            if g.syn and type(g.syn) == "table" then g.syn.queue_on_teleport = wrappedQueue end
         end
     end)
-    -- Ставим в очередь сразу
+    -- Ставим в очередь сразу и на каждый TeleportState.Started
     reQueue()
-    -- И при каждом старте телепорта (Replay, matchmaking и т.д.)
     if P.OnTeleport then
         P.OnTeleport:Connect(function(tpState)
             if tpState == Enum.TeleportState.Started then
                 reQueue()
-                task.delay(0.3, reQueue) -- двойной вызов на случай если Delta сбрасывает очередь
+                task.delay(0.5, reQueue)
             end
         end)
     end
 end
 
 -- Run Kero Legacy TTD Hub (retry HttpGet up to 3 times on slow match loads)
+-- reQueue() уже вызван ДО загрузки Kero Hub — Kero Hub заблокирует поток навсегда
 local source
 for i = 1, 3 do
     local ok, res = pcall(function()
@@ -338,10 +369,6 @@ for i = 1, 3 do
     end
     task.wait(1.5)
 end
--- После загрузки Kero Hub ставим нашу очередь ЕЩЁ РАЗ — чтобы перебить то что Kero Hub мог поставить своё
-reQueue()
 if source then
     assert(loadstring(source, "KeroLegacyTDRelease"))()
 end
--- И ещё раз после того как Kero Hub выполнился (он мог перезаписать queue)
-reQueue()
